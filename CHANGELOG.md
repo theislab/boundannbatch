@@ -10,6 +10,10 @@ and this project adheres to [Semantic Versioning][].
 
 ## [Unreleased]
 
+### Added
+
+- `Stream(features={rep: names})` streams `A.X` or an `A.layers[k]` rep in a given feature order, each file placed by its `var_names` and features outside the list dropped, so files with different genes share one stream without rewriting them (e.g. onto a model's gene vocabulary). Needs annbatch's per-dataset `transform` (`RemapColumns`, not released yet)
+
 ## [0.2.0] - 2026-11-26
 
 ### Changed

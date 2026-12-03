@@ -11,6 +11,7 @@ from dataclasses import dataclass, fields
 
 import anndata as ad
 import numpy as np
+import pandas as pd
 from anndata.acc import AdRef, LayerAcc, MultiAcc
 
 type Container = ad.AnnData | list[ad.AnnData]
@@ -118,6 +119,11 @@ class Stream:
     in_memory
         Materialize this stream's selected (positive-weight) cells into RAM once, instead of re-reading the
         source each batch (for a small, frequently re-drawn pool such as a matched control).
+    features
+        ``{rep: feature names}`` for ``A.X`` or an ``A.layers[k]`` rep: the rep is streamed with these features,
+        each file's columns placed by its ``var_names`` and a feature outside the list dropped, so files with
+        different genes share one stream (e.g. a model's gene vocabulary, or the union of the files' genes).
+        Nothing is rewritten on disk; sparse files only.
     """
 
     def __init__(
@@ -129,6 +135,7 @@ class Stream:
         weights: Weights | None = None,
         match_on: Sequence[str] = (),
         in_memory: bool = False,
+        features: Mapping[Rep, Sequence[str]] | None = None,
     ) -> None:
         keys = (source_key,) if isinstance(source_key, str) else tuple(source_key)
         if not keys or not all(isinstance(k, str) and k for k in keys):
@@ -155,12 +162,24 @@ class Stream:
             if any(w < 0 for w in weights.values()):
                 raise ValueError("Stream.weights must be non-negative.")
 
+        features = {} if features is None else dict(features)
+        for r, names in features.items():
+            if r not in reps:
+                raise ValueError(f"Stream.features names {r!r}, which is not one of its reps {reps}.")
+            if _slot(r)[0] == "obsm":
+                raise ValueError(f"Stream.features remaps var-aligned reps (A.X, A.layers[k]), not {r!r}.")
+            if not len(names) or len(set(names)) != len(names):
+                raise ValueError(f"Stream.features[{r!r}] must be non-empty unique feature names.")
+        if features and in_memory:
+            raise ValueError("Stream.features is not supported with in_memory=True yet.")
+
         self.source_keys: tuple[str, ...] = keys  # normalized; one, or several to unify over
         self.group_by = group_by
         self.reps: tuple[Rep, ...] = reps
         self.weights = weights
         self.match_on = tuple(match_on)
         self.in_memory = in_memory
+        self.features: dict[Rep, pd.Index] = {r: pd.Index(names) for r, names in features.items()}
 
 
 def validate_links(primary: Stream, links: Mapping[str, Stream]) -> None:

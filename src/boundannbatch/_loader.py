@@ -15,6 +15,7 @@ import anndata as ad
 import numpy as np
 import pandas as pd
 from annbatch import Loader as AnnbatchLoader  # annbatch's low-level per-rep loader (not boundannbatch's `Loader`)
+from annbatch import RemapColumns
 from annbatch.samplers import ClassSampler
 from anndata.acc import A
 
@@ -247,10 +248,19 @@ class Loader:
         src, s, to = self._resolved[name], self._streams[name], self._to
         loaders: dict[Rep, AnnbatchLoader] = {}
         for ref in s.reps:
+            # a rep with `features` is streamed in that feature order: each file placed by its var_names
+            target = s.features.get(ref)
             base = AnnbatchLoader(
-                batch_sampler=deepcopy(sampler), return_index=False, to=to, preload_to_gpu=self._preload_to_gpu
+                batch_sampler=deepcopy(sampler),
+                return_index=False,
+                to=to,
+                preload_to_gpu=self._preload_to_gpu,
+                var=None if target is None else pd.DataFrame(index=target),
             )
-            backings = src.rep(ref)
+            backings = src.rep(ref, same_width=target is None)
+            transforms = (
+                None if target is None else [RemapColumns(a.var_names, target, drop_missing=True) for a in src.adatas]
+            )
             offsets = np.cumsum([0, *(b.shape[0] for b in backings)])
             obs = [
                 pd.DataFrame({_ROW: np.arange(a, b, dtype=np.int64)}, index=np.arange(a, b).astype(str))
@@ -258,9 +268,11 @@ class Loader:
             ]
             # in-memory arrays → add_adatas (X wrapper); backed (zarr / CSRDataset) → add_datasets
             loaders[ref] = (
-                base.add_adatas([ad.AnnData(X=b, obs=o) for b, o in zip(backings, obs, strict=True)])
+                base.add_adatas(
+                    [ad.AnnData(X=b, obs=o) for b, o in zip(backings, obs, strict=True)], transforms=transforms
+                )
                 if not is_backed_array(backings[0])
-                else base.add_datasets(backings, obs=obs)
+                else base.add_datasets(backings, obs=obs, transforms=transforms)
             )
         return loaders
 

@@ -71,7 +71,7 @@ class Source:
             self._leaf_cache[gb] = _Factorized(codes, leaves, cats)
         return self._leaf_cache[gb]
 
-    def rep(self, ref: Rep) -> list:
+    def rep(self, ref: Rep, *, same_width: bool = True) -> list:
         """The array(s) backing rep ``ref`` (an :mod:`anndata.acc` reference), one per AnnData in list order — with a shared-width check.
 
         annbatch stacks a streamed rep into one array, so its ``shape[1]`` must agree across the dataset's
@@ -85,7 +85,7 @@ class Source:
                 "use separate source_keys."
             )
         widths = {int(b.shape[1]) for b in backings}
-        if len(widths) > 1:
+        if same_width and len(widths) > 1:
             raise ValueError(
                 f"rep {ref!r} has inconsistent shape[1] across this source's AnnData ({sorted(widths)}); a "
                 "streamed representation must share its feature dimension across files (align to a common "
