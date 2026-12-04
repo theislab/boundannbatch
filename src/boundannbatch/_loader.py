@@ -280,6 +280,9 @@ class Loader:
 
     # ── iteration ──────────────────────────────────────────────────────────
     def __iter__(self) -> Loader:
+        # A new pass yields ``n_iters`` again even if the last one was cut at ``n_iters`` without drawing the
+        # StopIteration (Lightning stops at ``len()``), which would otherwise make every other pass empty.
+        self._since_pause = 0
         return self
 
     # ponytail: no __len__ — the loader is an infinite stream that ``n_iters`` merely pauses, and a len()
