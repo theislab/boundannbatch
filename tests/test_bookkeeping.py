@@ -49,6 +49,14 @@ def test_n_iters_bounds_each_pass():
     assert len(list(loader)) == 5 and len(list(loader)) == 5  # and it re-arms for the next pass
 
 
+def test_n_iters_rearms_when_a_pass_is_cut_at_the_cap():
+    # Lightning reads exactly len() batches and never draws the StopIteration; the next pass must still be full.
+    adata = encoded_adata(("A", "B"), ("d1", "d2", "d3"), n_per_combo=16)
+    weights = uniform([(cl, dr) for cl in ("A", "B") for dr in ("d1", "d2", "d3")])
+    loader = _primary_only(adata, weights, n_iters=5)
+    assert [len(list(islice(iter(loader), 5))) for _ in range(3)] == [5, 5, 5]
+
+
 def test_n_iters_pauses_rather_than_restarts():
     # The underlying stream is one infinite schedule, so capping it only decides WHERE the passes break:
     # 3 passes of 4 must yield exactly the same 12 batches as one uncapped run of 12.
