@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning][].
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-05
+
 ### Fixed
 
 - `batch["rows"]` of an `in_memory` stream are its source's global rows; they were positions in the materialized subset
