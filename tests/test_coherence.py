@@ -159,11 +159,12 @@ def test_materialize_node_selects_positive_weight_rows():
 
     adata = encoded_adata(LINES, DRUGS, 16)
     _, links = perturbation_streams(adata, rep=A.X)
-    mem, sub_codes, sub_leaves = materialize_node(adata, links["ctrl"])  # materialize_node takes a Stream now
+    mem, sub_codes, sub_leaves, rows = materialize_node(adata, links["ctrl"])  # materialize_node takes a Stream now
     assert isinstance(mem, ad.AnnData)
     assert (mem.obs["drug"] == "control").all()  # only positive-weight (control) rows materialized
     assert mem.n_obs == int((adata.obs["drug"] == "control").sum())
     assert (np.asarray(mem.X)[:, IS_CONTROL] == 1.0).all()
+    np.testing.assert_array_equal(np.asarray(mem.X), np.asarray(adata.X)[rows])  # rows map back to the source
     rc, rl = leaf_codes(mem.obs[list(COLS)], COLS)  # returned factorization matches a direct factorize
     assert sub_leaves == rl
     assert np.array_equal(sub_codes, rc)

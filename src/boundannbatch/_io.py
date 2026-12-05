@@ -86,7 +86,7 @@ def _read_rows(source: Container, ref: Rep, row_idx: np.ndarray) -> np.ndarray:
 
 def materialize_node(
     source: Container, stream: Stream, factorization: tuple[np.ndarray, list[tuple]] | None = None
-) -> tuple[ad.AnnData, np.ndarray, list[tuple]]:
+) -> tuple[ad.AnnData, np.ndarray, list[tuple], np.ndarray]:
     """Materialize a stream's selected (positive-weight) cells into an in-memory (dense) ``AnnData``.
 
     Behind :attr:`~boundannbatch.Stream.in_memory`: reads only the positive-weight rows (for each rep) and
@@ -94,7 +94,7 @@ def materialize_node(
     group) alike. Cells must fit host RAM (intended for a small, frequently re-drawn population, e.g.
     matched controls).
 
-    Also returns the subset's ``(codes, leaves)`` — the caller's sampler needs the subset categorical, and
+    Also returns each subset row's global row in ``source``, and the subset's ``(codes, leaves)`` — the caller's sampler needs the subset categorical, and
     it's derived from ``factorization`` (the source's cached ``leaf_codes`` over ``group_by``) when given,
     avoiding a re-factorize; omit it for standalone use.
     """
@@ -120,7 +120,7 @@ def materialize_node(
     present = np.unique(sel)  # ascending == string-sorted order of the parent leaves
     sub_leaves = [leaves[c] for c in present]
     sub_codes = np.searchsorted(present, sel)
-    return adata, sub_codes, sub_leaves
+    return adata, sub_codes, sub_leaves, row_idx[order]
 
 
 def leaf_codes(obs: pd.DataFrame, cols: Sequence[str]) -> tuple[np.ndarray, list[tuple]]:

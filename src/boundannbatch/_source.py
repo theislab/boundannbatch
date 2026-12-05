@@ -46,6 +46,8 @@ class Source:
         if not self._adatas:
             raise ValueError("Source needs at least one AnnData.")
         self._leaf_cache: dict[tuple[str, ...], _Factorized] = {}
+        # A materialized source's row -> its row in the source it was cut from; `None` when it is its own.
+        self.global_rows: np.ndarray | None = None
 
     @property
     def adatas(self) -> list[ad.AnnData]:
@@ -100,8 +102,9 @@ class Source:
         the subset obs) and pre-seeds the derived subset's factorization on the returned source.
         """
         f = self.factorize(tuple(stream.group_by))
-        adata, codes, leaves = materialize_node(self._adatas, stream, (f.codes, f.leaves))
+        adata, codes, leaves, rows = materialize_node(self._adatas, stream, (f.codes, f.leaves))
         sub = Source([adata])
+        sub.global_rows = rows
         cats = pd.Categorical.from_codes(codes, pd.Index(leaves, tupleize_cols=False))
         sub._leaf_cache[tuple(stream.group_by)] = _Factorized(codes, leaves, cats)
         return sub

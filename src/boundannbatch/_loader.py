@@ -299,7 +299,10 @@ class Loader:
             batch = next(self._iters[name][ref])
             reps[ref], rows = batch["X"], batch["obs"][_ROW].to_numpy()
         f = self._f[name]
-        return reps, rows, f.leaves[f.codes[rows[0]]]
+        leaf = f.leaves[f.codes[rows[0]]]
+        # an in-memory stream reads a materialized subset; report the rows of the source it was cut from
+        global_rows = self._resolved[name].global_rows
+        return reps, rows if global_rows is None else global_rows[rows], leaf
 
     def __next__(self) -> dict[str, dict]:
         if self.n_iters is not None and self._since_pause >= self.n_iters:
