@@ -58,3 +58,18 @@ def test_rows_name_the_cells_each_stream_read():
         assert batch["rows"]["primary"].dtype == np.int64
         np.testing.assert_array_equal(np.asarray(batch["primary"][A.X])[:, 0], batch["rows"]["primary"])
         np.testing.assert_array_equal(np.asarray(batch["ctrl"][A.X])[:, 0], batch["rows"]["ctrl"] + 100)
+
+
+def test_in_memory_rows_are_the_sources_rows():
+    """An in-memory link reports the rows of its source, not of the subset it materialized."""
+    ctrl = [_adata(100, 8), _adata(108, 8)]
+    for a in ctrl:
+        a.obs["g"] = ["b", "a"] * 4  # selecting "a" skips rows, so subset and source rows differ
+    loader = Loader(
+        {"d": _adata(0, 8), "ctrl": ctrl},
+        primary=Stream("d", reps=A.X, group_by=()),
+        links={"ctrl": Stream("ctrl", reps=A.X, group_by=("g",), weights={("a",): 1.0}, in_memory=True)},
+        sampler={"batch_size": 4, "chunk_size": 1, "preload_nchunks": 4},
+    )
+    for batch in (next(loader) for _ in range(10)):
+        np.testing.assert_array_equal(np.asarray(batch["ctrl"][A.X])[:, 0], batch["rows"]["ctrl"] + 100)

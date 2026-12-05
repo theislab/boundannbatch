@@ -7,19 +7,18 @@ The primary draws a per-batch class schedule ∝ its weights via an annbatch
 
 from __future__ import annotations
 
-import itertools
 from collections.abc import Iterator, Mapping
 from copy import deepcopy
 
 import anndata as ad
 import numpy as np
 import pandas as pd
-from annbatch import Loader as AnnbatchLoader  # annbatch's low-level per-rep loader (not boundannbatch's `Loader`)
+from annbatch import Loader as AnnbatchLoader  # annbatch's low-level loader (not boundannbatch's `Loader`)
 from annbatch.samplers import ClassSampler
-from anndata.acc import A
+from anndata.acc import A, LayerAcc
 
 from boundannbatch._bound_sampler import BoundClassSampler
-from boundannbatch._io import is_backed_array, open_source
+from boundannbatch._io import _put, open_source
 from boundannbatch._schema import (
     _LEAVES,
     _PRIMARY,
@@ -34,7 +33,14 @@ from boundannbatch._source import Source, _Factorized, build_sources, resolve_so
 
 __all__ = ["Loader"]
 
-_ROW = "row"  # the obs column each per-rep annbatch loader carries: every row's global row number
+
+def _out_key(ref: Rep) -> str:
+    """The key annbatch yields rep ``ref`` under, derived from its JSON path as annbatch does.
+
+    annbatch keys its outputs by this string only; it never leaves the loader, which yields by accessor.
+    """
+    path = list(A.to_json(ref))
+    return "X" if path == ["layers", None] else ".".join(map(str, path))
 
 
 class Loader:
@@ -73,7 +79,7 @@ class Loader:
         self._streams: dict[str, Stream] = {_PRIMARY: primary, **links}
         self._links: list[str] = list(links)
         self._preload_to_gpu = preload_to_gpu
-        self._to = to  # loader-global backend for every stream's per-rep annbatch loaders
+        self._to = to  # loader-global backend for every stream's annbatch loader
 
         self._sources: dict[str, Source] = build_sources(sources)
         for name, s in self._streams.items():
@@ -91,7 +97,7 @@ class Loader:
         self._cfg: dict[str, SamplerParams] = {}
         for name, s in self._streams.items():
             if not s.reps:
-                # ponytail: no metadata-only training stream — the per-rep annbatch loaders ARE what advances
+                # ponytail: no metadata-only training stream — the annbatch loader reading the reps IS what advances
                 # the sampler, so a repless stream would yield {} forever (and no label). Wire the sampler up
                 # standalone if a label-only training stream ever has a use.
                 raise ValueError(
@@ -135,12 +141,12 @@ class Loader:
         self.n_batches = self._pass_len = max(1, n_root_obs // self._root_batch_size)
         self.n_iters: int | None = None
 
-        # The primary's sampler is the oracle; the primary's reps and each link's inner all deepcopy it. Every
+        # The primary's sampler is the oracle; the primary's loader and each link's inner deepcopy it. Every
         # sampler that must agree within a pass IS a deepcopy of one seeded oracle — that is what keeps them in
-        # lockstep, makes a stream's reps read the same rows, and lets a pickled loader resume the same stream.
+        # lockstep and lets a pickled loader resume the same stream.
         self._oracle_sampler = self._new_class_sampler(_PRIMARY)
-        self._loaders: dict[str, dict[Rep, AnnbatchLoader]] = {
-            _PRIMARY: self._build_per_rep_loaders(_PRIMARY, deepcopy(self._oracle_sampler))
+        self._loaders: dict[str, AnnbatchLoader] = {
+            _PRIMARY: self._build_loader(_PRIMARY, deepcopy(self._oracle_sampler))
         }
         for name in self._links:
             # match_on set → bound to the primary's per-batch class; match_on=() → an independent
@@ -148,9 +154,9 @@ class Loader:
             link_sampler = (
                 self._new_bound_sampler(name) if self._streams[name].match_on else self._new_class_sampler(name)
             )
-            self._loaders[name] = self._build_per_rep_loaders(name, link_sampler)
+            self._loaders[name] = self._build_loader(name, link_sampler)
 
-        self._iters: dict[str, dict[Rep, Iterator[dict]]] | None = None
+        self._iters: dict[str, Iterator[dict]] | None = None
         self._pos = 0  # position within the current epoch (drives the epoch roll)
         self._since_pause = 0  # batches yielded since the last StopIteration, vs ``n_iters``
 
@@ -241,28 +247,24 @@ class Loader:
         except ValueError as e:
             raise ValueError(f"stream {name!r}: {e}") from e
 
-    def _build_per_rep_loaders(self, name: str, sampler: ClassSampler | BoundClassSampler) -> dict[Rep, AnnbatchLoader]:
-        # One annbatch Loader per rep; each deepcopies the sampler so the reps stay aligned. Each file carries
-        # its global row numbers as obs (`_ROW`), so a batch reports the rows it read, and through `codes` its group.
-        src, s, to = self._resolved[name], self._streams[name], self._to
-        loaders: dict[Rep, AnnbatchLoader] = {}
-        for ref in s.reps:
-            base = AnnbatchLoader(
-                batch_sampler=deepcopy(sampler), return_index=False, to=to, preload_to_gpu=self._preload_to_gpu
-            )
-            backings = src.rep(ref)
-            offsets = np.cumsum([0, *(b.shape[0] for b in backings)])
-            obs = [
-                pd.DataFrame({_ROW: np.arange(a, b, dtype=np.int64)}, index=np.arange(a, b).astype(str))
-                for a, b in itertools.pairwise(offsets)
-            ]
-            # in-memory arrays → add_adatas (X wrapper); backed (zarr / CSRDataset) → add_datasets
-            loaders[ref] = (
-                base.add_adatas([ad.AnnData(X=b, obs=o) for b, o in zip(backings, obs, strict=True)])
-                if not is_backed_array(backings[0])
-                else base.add_datasets(backings, obs=obs)
-            )
-        return loaders
+    def _build_loader(self, name: str, sampler: ClassSampler | BoundClassSampler) -> AnnbatchLoader:
+        # One annbatch Loader per stream, yielding every rep of a batch together plus its global rows (`index`).
+        src, s = self._resolved[name], self._streams[name]
+        backings = {ref: src.rep(ref) for ref in s.reps}
+        # X and layers share the var axis; obsm-only reps need none
+        n_vars = next((b[0].shape[1] for ref, b in backings.items() if isinstance(ref, LayerAcc)), 0)
+        var = pd.DataFrame(index=pd.RangeIndex(n_vars).astype(str))
+        adatas = []
+        for i in range(len(src.adatas)):
+            n_obs = next(iter(backings.values()))[i].shape[0]
+            a = ad.AnnData(obs=pd.DataFrame(index=pd.RangeIndex(n_obs).astype(str)), var=var)
+            for ref, b in backings.items():
+                _put(a, ref, b[i])
+            adatas.append(a)
+        base = AnnbatchLoader(
+            batch_sampler=sampler, return_index=True, to=self._to, preload_to_gpu=self._preload_to_gpu
+        )
+        return base.add_adatas(adatas)
 
     # ── pickling ─────────────────────────────────────────────────────────────
     def __getstate__(self) -> dict[str, object]:
@@ -291,27 +293,26 @@ class Loader:
     def _stream_next(self, name: str) -> tuple[dict, np.ndarray, tuple]:
         """A stream's aligned reps ``{rep: rows}``, its global ``rows`` and the ``leaf`` it drew.
 
-        Identical samplers pick the same aligned rows for every rep. A batch is one class, so its first row's
+        One annbatch loader reads every rep of the batch, so they are aligned. A batch is one class, so its first row's
         leaf code is the batch's leaf.
         """
-        reps, rows = {}, None
-        for ref in self._streams[name].reps:
-            batch = next(self._iters[name][ref])
-            reps[ref], rows = batch["X"], batch["obs"][_ROW].to_numpy()
+        batch = next(self._iters[name])
+        reps, rows = {ref: batch[_out_key(ref)] for ref in self._streams[name].reps}, batch["index"]
         f = self._f[name]
-        return reps, rows, f.leaves[f.codes[rows[0]]]
+        leaf = f.leaves[f.codes[rows[0]]]
+        # an in-memory stream reads a materialized subset; report the rows of the source it was cut from
+        global_rows = self._resolved[name].global_rows
+        return reps, rows if global_rows is None else global_rows[rows], leaf
 
     def __next__(self) -> dict[str, dict]:
         if self.n_iters is not None and self._since_pause >= self.n_iters:
             self._since_pause = 0  # pause here; the next pass resumes the same stream, it does not replay
             raise StopIteration
         if self._iters is None or self._pos >= self._pass_len:
-            # (Re)build one iterator per stream/rep from the advancing sampler RNG — a fresh reproducible
+            # (Re)build one iterator per stream from the advancing sampler RNG — a fresh reproducible
             # epoch (first pass, next epoch, or resume after unpickling). Independent of ``n_iters``: a pause
             # mid-epoch leaves ``_pos`` alone, so the next pass picks the epoch up where it stopped.
-            self._iters = {
-                name: {ref: iter(ld) for ref, ld in loaders.items()} for name, loaders in self._loaders.items()
-            }
+            self._iters = {name: iter(ld) for name, ld in self._loaders.items()}
             self._pos = 0
         self._pos += 1
         self._since_pause += 1

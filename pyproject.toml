@@ -23,7 +23,7 @@ classifiers = [
 dynamic = [ "version" ]
 dependencies = [
   # numba: annbatch streams in-memory sparse arrays (an .h5ad X) with it; zarrs: its fast zarr codec pipeline
-  "annbatch[numba,zarrs]>=0.3.1",
+  "annbatch[numba,zarrs]>=0.4",
   # >=0.13 for the anndata.acc reference system (A.obsm[...] / adata[ref])
   "anndata>=0.13",
   "numpy",

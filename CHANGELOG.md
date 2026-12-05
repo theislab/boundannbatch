@@ -10,6 +10,16 @@ and this project adheres to [Semantic Versioning][].
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-05
+
+### Fixed
+
+- `batch["rows"]` of an `in_memory` stream are its source's global rows; they were positions in the materialized subset
+
+### Changed
+
+- A training stream reads all its reps through one annbatch loader (annbatch's multiple outputs) and takes its rows from annbatch's `index`, instead of one loader per rep. Requires annbatch 0.4
+
 ## [0.2.1] - 2026-12-04
 
 ### Fixed
