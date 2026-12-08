@@ -7,6 +7,7 @@ The primary draws a per-batch class schedule ∝ its weights via an annbatch
 
 from __future__ import annotations
 
+import os
 from collections.abc import Iterator, Mapping
 from copy import deepcopy
 
@@ -18,7 +19,7 @@ from annbatch.samplers import ClassSampler
 from anndata.acc import A, LayerAcc
 
 from boundannbatch._bound_sampler import BoundClassSampler
-from boundannbatch._io import open_source
+from boundannbatch._io import open_adata
 from boundannbatch._schema import (
     _LEAVES,
     _PRIMARY,
@@ -189,7 +190,7 @@ class Loader:
         """Build a :class:`Loader` from ``{source_key: path | [paths]}`` (zarr opened backed, or ``.h5ad``).
 
         Each path is opened reading only the **union** of the reps and the ``group_by`` / ``match_on``
-        columns of the streams naming that ``source_key`` (via :func:`~boundannbatch.open_source`) — so obs
+        columns of the streams naming that ``source_key`` (via :func:`~boundannbatch.open_adata`) — so obs
         columns nobody groups on are never touched. Everything else matches :class:`Loader`.
         """
         streams = {_PRIMARY: primary, **dict(links or {})}
@@ -198,7 +199,12 @@ class Loader:
             for k in s.source_keys:
                 # match_on is a subset of group_by, so group_by covers the columns links match on
                 refs.setdefault(k, {}).update(dict.fromkeys([*s.reps, *(A.obs[c] for c in s.group_by)]))
-        sources = {k: open_source(p, *refs.get(k, ())) for k, p in dict(paths).items()}
+        sources = {
+            k: open_adata(p, *refs.get(k, ()))
+            if isinstance(p, str | os.PathLike)
+            else [open_adata(q, *refs.get(k, ())) for q in p]
+            for k, p in dict(paths).items()
+        }
         return cls(
             sources,
             primary=primary,

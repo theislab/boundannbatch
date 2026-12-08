@@ -1,7 +1,7 @@
 """Path sources — ``Loader.from_paths`` opens zarr ``{source_key: path | [paths]}`` backed.
 
-Covers the source-value shapes (single path / list of paths / already-constructed AnnData), the "load only
-the reps the streams use" contract (via ``open_source``), that an annbatch collection root is
+Covers the source-value shapes (single path / list of paths), the "load only
+the reps the streams use" contract (via ``open_adata``), that an annbatch collection root is
 rejected (unsupported), and that a path-sourced loader streams matched batches end-to-end.
 """
 
@@ -52,7 +52,7 @@ def _loader(path_value):
     return Loader.from_paths({KEY: path_value}, primary=primary, links=links, seed=0, **READ)
 
 
-# ── open_source on a zarr path: only the requested reps/cols are materialized ───────────────────
+# ── open_adata on a zarr path: only the requested reps/cols are materialized ───────────────────
 def test_obs_columns_stacks_files_with_the_union_of_categories():
     a = ad.AnnData(obs=pd.DataFrame({"c": pd.Categorical(["x", "x"])}, index=["0", "1"]))
     b = ad.AnnData(obs=pd.DataFrame({"c": pd.Categorical(["y"])}, index=["0"]))
@@ -82,14 +82,6 @@ def test_list_of_paths_source_streams(tmp_path):
     adatas = loader._sources[KEY].adatas
     assert len(adatas) == 2 and all(isinstance(a, ad.AnnData) for a in adatas)
     assert next(iter(loader))["primary"][A.X].shape == (16, 5)
-
-
-def test_in_memory_source_passes_through():
-    # an already-constructed container is returned unchanged (not re-opened)
-    from boundannbatch._io import open_source
-
-    adata = _adata()
-    assert open_source(adata, A.X, *(A.obs[c] for c in COLS)) is adata
 
 
 def test_layers_rep_streams_the_layer(tmp_path):
