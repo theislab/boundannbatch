@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning][].
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-08
+
 ### Changed
 
 - `open_adata` and `open_source` read an uns entry from an `A.uns[k]` reference, like any other part. Requires anndata 0.14, so Python 3.13
