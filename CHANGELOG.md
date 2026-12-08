@@ -8,11 +8,12 @@ and this project adheres to [Semantic Versioning][].
 [keep a changelog]: https://keepachangelog.com/
 [semantic versioning]: https://semver.org/
 
-## [Unreleased]
+## [0.4.0] - 2026-12-09
 
 ### Removed
 
-- `open_source`: open each store with `open_adata`, with `missing="skip"` for stores holding some of the parts. `Loader.from_paths` still takes a path or a list of paths per source
+- `open_source`: open each store with `open_adata`. `Loader.from_paths` still takes a path or a list of paths per source
+- `missing=` of `open_adata`: a store lacking a reference always raises
 
 ## [0.3.0] - 2026-12-08
 
