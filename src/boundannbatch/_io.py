@@ -10,7 +10,7 @@ from __future__ import annotations
 import os
 import warnings
 from collections.abc import Sequence
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING
 
 import anndata as ad
 import numpy as np
@@ -210,22 +210,19 @@ def _obs_cols(g) -> list[str]:
     return list(g["obs"].attrs["column-order"])  # the on-disk dataframe spec lists its columns
 
 
-def _present(where, g, arrays: Sequence[Rep], cols: Sequence[str], uns: Sequence[str], *, skip: bool):
-    """The ``(arrays, cols, uns)`` the store has. Unless ``skip``, one :class:`KeyError` names every absent part."""
+def _check_present(where, g, arrays: Sequence[Rep], cols: Sequence[str], uns: Sequence[str]) -> None:
+    """One :class:`KeyError` naming every part the store lacks."""
     has_cols, has_uns = set(_obs_cols(g)), set(_keys(g.get("uns")))
-    lacks = [r for r in arrays if not _has(g, r)]
-    if not skip:
-        missing = []
-        for ref in lacks:
-            field, k = _slot(ref)
-            missing.append("X" if k is None else f"{field}[{k!r}] (has {field}: {_keys(g.get(field))})")
-        if absent := sorted(set(cols) - has_cols):
-            missing.append(f"obs {absent} (has {sorted(has_cols)})")
-        if absent := sorted(set(uns) - has_uns):
-            missing.append(f"uns {absent} (has {sorted(has_uns)})")
-        if missing:
-            raise KeyError(f"{where} lacks " + "; ".join(missing))
-    return [r for r in arrays if r not in lacks], [c for c in cols if c in has_cols], [k for k in uns if k in has_uns]
+    missing = []
+    for ref in (r for r in arrays if not _has(g, r)):
+        field, k = _slot(ref)
+        missing.append("X" if k is None else f"{field}[{k!r}] (has {field}: {_keys(g.get(field))})")
+    if absent := sorted(set(cols) - has_cols):
+        missing.append(f"obs {absent} (has {sorted(has_cols)})")
+    if absent := sorted(set(uns) - has_uns):
+        missing.append(f"uns {absent} (has {sorted(has_uns)})")
+    if len(missing) > 0:
+        raise KeyError(f"{where} lacks " + "; ".join(missing))
 
 
 def _assemble(g, obs: pd.DataFrame, arrays: dict, uns: Sequence[str]) -> ad.AnnData:
@@ -291,9 +288,7 @@ def _open_store(path):
     return g
 
 
-def open_adata(
-    path: str | os.PathLike, *refs, uns_keys: Sequence[str] = (), missing: Literal["raise", "skip"] = "raise"
-) -> ad.AnnData:
+def open_adata(path: str | os.PathLike, *refs, uns_keys: Sequence[str] = ()) -> ad.AnnData:
     """Open ``path`` with exactly the parts the :mod:`anndata.acc` references name.
 
     ``A.X``, ``A.layers[k]`` and ``A.obsm[k]`` open arrays; a reference into one, such as
@@ -305,16 +300,13 @@ def open_adata(
     indexes. ``var`` is reduced to its index. A ``.h5ad`` file is read the same way, but its
     arrays are loaded into memory and the file is closed: the loader streams only zarr and backed sparse
     arrays, and an open h5py handle blocks writes to the file and does not survive a forked worker.
-    A reference the store lacks raises a :class:`KeyError` naming what it has, or with ``missing="skip"`` is left
-    out, for a dataset whose files each hold some of the parts.
+    A reference the store lacks raises a :class:`KeyError` naming what it has.
     """
-    if missing not in ("raise", "skip"):
-        raise ValueError(f'missing must be "raise" or "skip", not {missing!r}.')
     arrays, cols, index, uns = _split_refs((*refs, *_deprecated_uns_keys(uns_keys)))
     g = _open_store(path)
     h5ad = not isinstance(g, zarr.Group)
     try:
-        arrays, cols, uns = _present(path, g, arrays, cols, uns, skip=missing == "skip")
+        _check_present(path, g, arrays, cols, uns)
         # zarr: on disk, wrapped for streaming; h5ad: into memory (dense or sparse) before the file closes
         read = ad.io.read_elem if h5ad else read_backing
         opened = {ref: read(g[_path(ref)]) for ref in arrays}
