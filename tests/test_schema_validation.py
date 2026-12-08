@@ -53,6 +53,7 @@ def test_source_key_must_be_non_empty_string():
             {"group_by": COLS, "reps": A.obsm["p"][:, 0]}, ValueError, "not a whole array", id="ref_into_array"
         ),
         pytest.param({"group_by": COLS, "reps": A.varm["v"]}, ValueError, r"not A\.X", id="varm_rep"),
+        pytest.param({"group_by": COLS, "reps": A.uns["n"].AD.obsm["p"]}, ValueError, r"not A\.X", id="rep_in_uns"),
         pytest.param({"group_by": COLS, "reps": A.obs["c"]}, ValueError, "not a whole array", id="obs_column_rep"),
         pytest.param({"group_by": COLS, "reps": A.X, "weights": {("A",): 1.0}}, ValueError, "arity", id="weight_arity"),
         pytest.param(

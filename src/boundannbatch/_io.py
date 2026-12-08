@@ -247,6 +247,8 @@ def _split_refs(refs) -> tuple[list[Rep], list[str], bool, list[str]]:
     """
     arrays, cols, index, uns = [], [], False, []
     for ref in refs:
+        if (ref.acc if isinstance(ref, AdRef) else ref).scope is not None:
+            raise ValueError(f"{ref!r}: only parts of the AnnData itself can be opened, not of one in uns.")
         if isinstance(ref, ItemAcc):
             if len(ref.path) != 1:
                 raise ValueError(f"{ref!r}: only whole uns entries, A.uns[k], can be opened.")
@@ -265,7 +267,7 @@ def _split_refs(refs) -> tuple[list[Rep], list[str], bool, list[str]]:
     return list(dict.fromkeys(arrays)), list(dict.fromkeys(cols)), index, list(dict.fromkeys(uns))
 
 
-def _uns_refs(uns_keys: Sequence[str]) -> tuple[ItemAcc, ...]:
+def _deprecated_uns_keys(uns_keys: Sequence[str]) -> tuple[ItemAcc, ...]:
     if len(uns_keys) > 0:
         msg = "`uns_keys` is deprecated; pass `A.uns[key]` references instead."
         warnings.warn(msg, FutureWarning, stacklevel=3)
@@ -309,7 +311,7 @@ def open_adata(
     """
     if missing not in ("raise", "skip"):
         raise ValueError(f'missing must be "raise" or "skip", not {missing!r}.')
-    arrays, cols, index, uns = _split_refs((*refs, *_uns_refs(uns_keys)))
+    arrays, cols, index, uns = _split_refs((*refs, *_deprecated_uns_keys(uns_keys)))
     g = _open_store(path)
     h5ad = not isinstance(g, zarr.Group)
     try:
@@ -338,7 +340,7 @@ def open_source(src, *refs, uns_keys: Sequence[str] = ()) -> Container:
     list of AnnData (the loader feeds one backing per adata to
     ``add_datasets``).
     """
-    refs = (*refs, *_uns_refs(uns_keys))
+    refs = (*refs, *_deprecated_uns_keys(uns_keys))
     if isinstance(src, ad.AnnData):
         return src
     if isinstance(src, str | os.PathLike):

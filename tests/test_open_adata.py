@@ -81,6 +81,12 @@ def test_nested_uns_references_are_refused(store: Path):
         open_adata(store, A.uns["table"]["x"])
 
 
+@pytest.mark.parametrize("ref", [A.uns["n"].AD.obs["group"], A.uns["n"].AD.obsm["emb"], A.uns["n"].AD.uns["table"]])
+def test_parts_of_an_anndata_in_uns_are_refused(store: Path, ref):
+    with pytest.raises(ValueError, match="not of one in uns"):
+        open_adata(store, ref)
+
+
 @pytest.mark.parametrize("open_", [open_adata, open_source])
 def test_uns_keys_is_deprecated(store: Path, open_):
     with pytest.warns(FutureWarning, match=r"pass `A.uns\[key\]`") as record:
