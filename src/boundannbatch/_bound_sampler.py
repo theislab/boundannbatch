@@ -101,7 +101,7 @@ class BoundClassSampler(ClassSampler):
                 batch_codes.append(self._rng.choice(codes, p=probs))
         per_batch = self._batch_size // self._chunk_size
         slices = self._rle_manager.slices_from_classes(np.repeat(np.asarray(batch_codes), per_batch), self._rng)
-        for window in itertools.batched(slices, self._preload_nchunks):
+        for window in itertools.batched(slices, self._preload_nchunks, strict=False):
             splits = split_given_size(np.arange(len(window) * self._chunk_size), self._batch_size)
             for batch in splits:
                 self._rng.shuffle(batch)

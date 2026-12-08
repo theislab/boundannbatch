@@ -45,6 +45,20 @@ def test_each_batch_matches_the_inner_batch_context():
     assert ("B", "other") not in own_labels  # zero weight: never drawn
 
 
+def test_the_last_window_may_be_short():
+    inner_classes = _cats([("A", "x"), ("B", "x")], 8)
+    bound = BoundClassSampler(
+        _inner(inner_classes),
+        4,
+        3,
+        4,
+        inner_classes=inner_classes,
+        classes=_cats([("A", "c"), ("B", "c")], 8),
+        on={0: 0},
+    )
+    assert [len(req["requests"]) for req in bound.sample(16)] == [3, 3, 3, 1]  # 10 batches of one chunk each
+
+
 def test_an_inner_class_without_a_match_is_refused():
     inner_classes = _cats([("A", "x"), ("C", "x")], 8)
     with pytest.raises(ValueError, match="no positive-weight match"):

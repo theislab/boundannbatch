@@ -36,11 +36,11 @@ _RESERVED = (_PRIMARY, _LEAVES, _LEAF, _ROWS)
 def _slot(ref: Rep) -> tuple[str, str | None]:
     """Where a whole-array reference lives on an AnnData: ``("X", None)``, ``("layers", k)`` or ``("obsm", k)``."""
     match ref:
-        case LayerAcc(k=None):
+        case LayerAcc(k=None, scope=None):
             return "X", None
-        case LayerAcc(k=k):
+        case LayerAcc(k=k, scope=None):
             return "layers", k
-        case MultiAcc(dim="obs", k=k):
+        case MultiAcc(dim="obs", k=k, scope=None):
             return "obsm", k
     raise ValueError(f"{ref!r} is not A.X, A.layers[k] or A.obsm[k].")
 

@@ -10,6 +10,17 @@ and this project adheres to [Semantic Versioning][].
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-08
+
+### Changed
+
+- `open_adata` and `open_source` read an uns entry from an `A.uns[k]` reference, like any other part. Requires anndata 0.14, so Python 3.13
+- Arrays are placed on an AnnData with `adata[ref] = ...`
+
+### Deprecated
+
+- `uns_keys=` of `open_adata` and `open_source`: pass `A.uns[k]` references instead
+
 ## [0.2.2] - 2026-12-05
 
 ### Fixed

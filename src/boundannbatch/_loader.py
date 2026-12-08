@@ -18,7 +18,7 @@ from annbatch.samplers import ClassSampler
 from anndata.acc import A, LayerAcc
 
 from boundannbatch._bound_sampler import BoundClassSampler
-from boundannbatch._io import _put, open_source
+from boundannbatch._io import open_source
 from boundannbatch._schema import (
     _LEAVES,
     _PRIMARY,
@@ -259,7 +259,7 @@ class Loader:
             n_obs = next(iter(backings.values()))[i].shape[0]
             a = ad.AnnData(obs=pd.DataFrame(index=pd.RangeIndex(n_obs).astype(str)), var=var)
             for ref, b in backings.items():
-                _put(a, ref, b[i])
+                a[ref] = b[i]
             adatas.append(a)
         base = AnnbatchLoader(
             batch_sampler=sampler, return_index=True, to=self._to, preload_to_gpu=self._preload_to_gpu

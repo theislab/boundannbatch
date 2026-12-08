@@ -8,6 +8,7 @@ grouping — obs only.
 from __future__ import annotations
 
 import os
+import warnings
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Literal
 
@@ -15,7 +16,7 @@ import anndata as ad
 import numpy as np
 import pandas as pd
 import zarr
-from anndata.acc import AdRef, LayerAcc, MetaAcc
+from anndata.acc import A, AdRef, ItemAcc, LayerAcc, MetaAcc
 
 from boundannbatch._schema import Container, Rep, _slot, weight_vector
 
@@ -46,15 +47,6 @@ def get_from_container(source: ad.AnnData | list[ad.AnnData], ref: Rep) -> list[
     if isinstance(source, list):
         return [b for a in source for b in get_from_container(a, ref)]
     return [ref.get(source)]
-
-
-def _put(adata: ad.AnnData, ref: Rep, value) -> None:
-    """Place ``value`` at rep ``ref``'s slot of ``adata``, so :func:`get_from_container` finds it again."""
-    field, k = _slot(ref)
-    if k is None:
-        adata.X = value
-    else:
-        getattr(adata, field)[k] = value
 
 
 def _path(ref: Rep) -> str:
@@ -112,7 +104,7 @@ def materialize_node(
     n_vars = next((v.shape[1] for r, v in reps.items() if isinstance(r, LayerAcc)), 0)  # X / layer width
     adata = ad.AnnData(obs=sub_obs, var=pd.DataFrame(index=pd.RangeIndex(n_vars).astype(str)))
     for ref, v in reps.items():
-        _put(adata, ref, v)
+        adata[ref] = v
     # Subset (codes, leaves) derived from the parent factorization — no re-factorize. Parent ``leaves`` are
     # string-sorted, so the distinct parent codes present (ascending) are already the subset's leaves in that
     # order, and searchsorted compacts parent → subset codes. Byte-identical to leaf_codes(sub_obs, cols).
@@ -242,20 +234,26 @@ def _assemble(g, obs: pd.DataFrame, arrays: dict, uns: Sequence[str]) -> ad.AnnD
     var = g["var"]
     adata = ad.AnnData(obs=obs, var=pd.DataFrame(index=pd.Index(ad.io.read_elem(var[var.attrs["_index"]])).astype(str)))
     for ref, array in arrays.items():
-        _put(adata, ref, array)
+        adata[ref] = array
     for key in uns:
         adata.uns[key] = ad.io.read_elem(g["uns"][key])
     return adata
 
 
-def _split_refs(refs) -> tuple[list[Rep], list[str], bool]:
-    """``(arrays, obs columns, whether the obs index is asked for)`` from :mod:`anndata.acc` references.
+def _split_refs(refs) -> tuple[list[Rep], list[str], bool, list[str]]:
+    """``(arrays, obs columns, whether the obs index is asked for, uns keys)`` from :mod:`anndata.acc` references.
 
     A reference into an array (``A.obsm["pca"][:, 0]``) stands for the whole array.
     """
-    arrays, cols, index = [], [], False
+    arrays, cols, index, uns = [], [], False, []
     for ref in refs:
-        if isinstance(ref, AdRef) and isinstance(ref.acc, MetaAcc):
+        if (ref.acc if isinstance(ref, AdRef) else ref).scope is not None:
+            raise ValueError(f"{ref!r}: only parts of the AnnData itself can be opened, not of one in uns.")
+        if isinstance(ref, ItemAcc):
+            if len(ref.path) != 1:
+                raise ValueError(f"{ref!r}: only whole uns entries, A.uns[k], can be opened.")
+            uns.append(ref.path[0])
+        elif isinstance(ref, AdRef) and isinstance(ref.acc, MetaAcc):
             if ref.acc.dim != "obs":
                 raise ValueError(f"{ref!r}: only obs columns and the obs index can be opened, not var.")
             if ref.idx is None:
@@ -266,7 +264,14 @@ def _split_refs(refs) -> tuple[list[Rep], list[str], bool]:
             arr = ref.acc if isinstance(ref, AdRef) else ref
             _slot(arr)  # X, a layer or an obsm entry
             arrays.append(arr)
-    return list(dict.fromkeys(arrays)), list(dict.fromkeys(cols)), index
+    return list(dict.fromkeys(arrays)), list(dict.fromkeys(cols)), index, list(dict.fromkeys(uns))
+
+
+def _deprecated_uns_keys(uns_keys: Sequence[str]) -> tuple[ItemAcc, ...]:
+    if len(uns_keys) > 0:
+        msg = "`uns_keys` is deprecated; pass `A.uns[key]` references instead."
+        warnings.warn(msg, FutureWarning, stacklevel=3)
+    return tuple(A.uns[k] for k in uns_keys)
 
 
 def _is_h5ad(path) -> bool:
@@ -294,7 +299,7 @@ def open_adata(
 
     ``A.X``, ``A.layers[k]`` and ``A.obsm[k]`` open arrays; a reference into one, such as
     ``A.obsm["pca"][:, 0]``, opens the whole array. ``A.obs[col]`` reads a column and ``A.obs.index`` the obs
-    names; without it the frame gets a ``RangeIndex``. ``uns_keys`` are read into memory.
+    names; without it the frame gets a ``RangeIndex``. ``A.uns[k]`` reads an uns entry into memory.
 
     The arrays of a zarr store stay on disk, wrapped by ``read_backing`` (a dense array passes through,
     a sparse group becomes a ``CSRDataset``), so the loader streams them and a caller reads only the rows it
@@ -306,11 +311,11 @@ def open_adata(
     """
     if missing not in ("raise", "skip"):
         raise ValueError(f'missing must be "raise" or "skip", not {missing!r}.')
-    arrays, cols, index = _split_refs(refs)
+    arrays, cols, index, uns = _split_refs((*refs, *_deprecated_uns_keys(uns_keys)))
     g = _open_store(path)
     h5ad = not isinstance(g, zarr.Group)
     try:
-        arrays, cols, uns_keys = _present(path, g, arrays, cols, uns_keys, skip=missing == "skip")
+        arrays, cols, uns = _present(path, g, arrays, cols, uns, skip=missing == "skip")
         # zarr: on disk, wrapped for streaming; h5ad: into memory (dense or sparse) before the file closes
         read = ad.io.read_elem if h5ad else read_backing
         opened = {ref: read(g[_path(ref)]) for ref in arrays}
@@ -320,7 +325,7 @@ def open_adata(
             obs.index = pd.Index(ad.io.read_elem(obs_group[obs_group.attrs["_index"]])).astype(str)
         else:
             obs.index = pd.RangeIndex(next(iter(opened.values())).shape[0] if opened else len(obs)).astype(str)
-        return _assemble(g, obs, opened, uns_keys)
+        return _assemble(g, obs, opened, uns)
     finally:
         if h5ad:
             g.close()
@@ -330,16 +335,17 @@ def open_source(src, *refs, uns_keys: Sequence[str] = ()) -> Container:
     """Resolve one :class:`~boundannbatch.Stream` source value to an ``AnnData`` or a list of them.
 
     An ``AnnData`` passes through unchanged. A path (zarr or ``.h5ad``) is
-    opened with :func:`open_adata`, reading only the parts the :mod:`anndata.acc` ``refs`` name and the
-    ``uns_keys``; a zarr annbatch collection root (``encoding-type`` ``"annbatch-preshuffled"``) is not yet
-    supported. A list of paths becomes a list of AnnData (the loader feeds one backing per adata to
+    opened with :func:`open_adata`, reading only the parts the :mod:`anndata.acc` ``refs`` name; a zarr annbatch
+    collection root (``encoding-type`` ``"annbatch-preshuffled"``) is not yet supported. A list of paths becomes a
+    list of AnnData (the loader feeds one backing per adata to
     ``add_datasets``).
     """
+    refs = (*refs, *_deprecated_uns_keys(uns_keys))
     if isinstance(src, ad.AnnData):
         return src
     if isinstance(src, str | os.PathLike):
-        return open_adata(src, *refs, uns_keys=uns_keys)
-    return [a if isinstance(a, ad.AnnData) else open_adata(a, *refs, uns_keys=uns_keys) for a in src]
+        return open_adata(src, *refs)
+    return [a if isinstance(a, ad.AnnData) else open_adata(a, *refs) for a in src]
 
 
 def is_backed_array(arr) -> bool:

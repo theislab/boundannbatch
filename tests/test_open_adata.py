@@ -40,7 +40,7 @@ def store(request, adata: ad.AnnData, tmp_path: Path) -> Path:
 
 
 def test_reads_only_the_referenced_parts(store: Path, adata: ad.AnnData):
-    opened = open_adata(store, A.X, A.layers["counts"], A.obs["group"], uns_keys=["table"])
+    opened = open_adata(store, A.X, A.layers["counts"], A.obs["group"], A.uns["table"])
     assert list(opened.obs.columns) == ["group"] and list(opened.uns) == ["table"]
     assert "counts" in opened.layers and opened.X is not None and list(opened.obsm) == []
     assert list(opened.var_names) == list(adata.var_names)
@@ -68,7 +68,7 @@ def test_a_reference_into_an_array_opens_the_array(store: Path, adata: ad.AnnDat
 
 def test_missing_parts_name_what_the_store_has(store: Path):
     with pytest.raises(KeyError, match=r"obsm\['nope'\] \(has obsm: \['emb'\]\).*obs \['zz'\].*uns \['gone'\]"):
-        open_adata(store, A.obsm["nope"], A.obs["zz"], uns_keys=["gone"])
+        open_adata(store, A.obsm["nope"], A.obs["zz"], A.uns["gone"])
 
 
 def test_var_references_are_refused(store: Path):
@@ -76,8 +76,26 @@ def test_var_references_are_refused(store: Path):
         open_adata(store, A.var["x"])
 
 
+def test_nested_uns_references_are_refused(store: Path):
+    with pytest.raises(ValueError, match="whole uns entries"):
+        open_adata(store, A.uns["table"]["x"])
+
+
+@pytest.mark.parametrize("ref", [A.uns["n"].AD.obs["group"], A.uns["n"].AD.obsm["emb"], A.uns["n"].AD.uns["table"]])
+def test_parts_of_an_anndata_in_uns_are_refused(store: Path, ref):
+    with pytest.raises(ValueError, match="not of one in uns"):
+        open_adata(store, ref)
+
+
+@pytest.mark.parametrize("open_", [open_adata, open_source])
+def test_uns_keys_is_deprecated(store: Path, open_):
+    with pytest.warns(FutureWarning, match=r"pass `A.uns\[key\]`") as record:
+        opened = open_(store, uns_keys=["table"])
+    assert list(opened.uns) == ["table"] and record[0].filename == __file__
+
+
 def test_open_source_reads_h5ad_paths(store: Path, adata: ad.AnnData):
-    (opened,) = open_source([store], A.obsm["emb"], A.obs["group"], uns_keys=["table"])
+    (opened,) = open_source([store], A.obsm["emb"], A.obs["group"], A.uns["table"])
     np.testing.assert_allclose(dense(opened.obsm["emb"]), adata.obsm["emb"])
     assert list(opened.obs.columns) == ["group"] and list(opened.uns) == ["table"]
 
@@ -93,7 +111,7 @@ def test_the_obs_index_is_not_a_column(store: Path):
 
 def test_skip_leaves_out_what_the_store_lacks(store: Path):
     opened = open_adata(
-        store, A.obsm["emb"], A.obsm["nope"], A.obs["group"], A.obs["zz"], uns_keys=["table", "gone"], missing="skip"
+        store, A.obsm["emb"], A.obsm["nope"], A.obs["group"], A.obs["zz"], A.uns["table"], A.uns["gone"], missing="skip"
     )
     assert list(opened.obsm) == ["emb"] and list(opened.obs.columns) == ["group"] and list(opened.uns) == ["table"]
 
