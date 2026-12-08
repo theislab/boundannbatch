@@ -7,6 +7,7 @@ The primary draws a per-batch class schedule ∝ its weights via an annbatch
 
 from __future__ import annotations
 
+import os
 from collections.abc import Iterator, Mapping
 from copy import deepcopy
 
@@ -18,7 +19,7 @@ from annbatch.samplers import ClassSampler
 from anndata.acc import A, LayerAcc
 
 from boundannbatch._bound_sampler import BoundClassSampler
-from boundannbatch._io import _open_source
+from boundannbatch._io import open_adata
 from boundannbatch._schema import (
     _LEAVES,
     _PRIMARY,
@@ -198,7 +199,12 @@ class Loader:
             for k in s.source_keys:
                 # match_on is a subset of group_by, so group_by covers the columns links match on
                 refs.setdefault(k, {}).update(dict.fromkeys([*s.reps, *(A.obs[c] for c in s.group_by)]))
-        sources = {k: _open_source(p, *refs.get(k, ())) for k, p in dict(paths).items()}
+        sources = {
+            k: open_adata(p, *refs.get(k, ()))
+            if isinstance(p, str | os.PathLike)
+            else [open_adata(q, *refs.get(k, ())) for q in p]
+            for k, p in dict(paths).items()
+        }
         return cls(
             sources,
             primary=primary,

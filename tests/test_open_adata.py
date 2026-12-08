@@ -8,7 +8,7 @@ from anndata.acc import A
 from scipy import sparse
 
 from boundannbatch import open_adata
-from boundannbatch._io import _open_source, is_backed_array
+from boundannbatch._io import is_backed_array
 
 
 def dense(array) -> np.ndarray:
@@ -91,12 +91,6 @@ def test_uns_keys_is_deprecated(store: Path):
     with pytest.warns(FutureWarning, match=r"pass `A.uns\[key\]`") as record:
         opened = open_adata(store, uns_keys=["table"])
     assert list(opened.uns) == ["table"] and record[0].filename == __file__
-
-
-def test_a_list_of_paths_opens_each(store: Path, adata: ad.AnnData):
-    (opened,) = _open_source([store], A.obsm["emb"], A.obs["group"], A.uns["table"])
-    np.testing.assert_allclose(dense(opened.obsm["emb"]), adata.obsm["emb"])
-    assert list(opened.obs.columns) == ["group"] and list(opened.uns) == ["table"]
 
 
 def test_obs_columns_keep_the_requested_order(store: Path):

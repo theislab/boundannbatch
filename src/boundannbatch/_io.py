@@ -330,22 +330,6 @@ def open_adata(
             g.close()
 
 
-def _open_source(src, *refs) -> Container:
-    """Resolve one :class:`~boundannbatch.Stream` source value to an ``AnnData`` or a list of them.
-
-    An ``AnnData`` passes through unchanged. A path (zarr or ``.h5ad``) is
-    opened with :func:`open_adata`, reading only the parts the :mod:`anndata.acc` ``refs`` name; a zarr annbatch
-    collection root (``encoding-type`` ``"annbatch-preshuffled"``) is not yet supported. A list of paths becomes a
-    list of AnnData (the loader feeds one backing per adata to
-    ``add_datasets``).
-    """
-    if isinstance(src, ad.AnnData):
-        return src
-    if isinstance(src, str | os.PathLike):
-        return open_adata(src, *refs)
-    return [a if isinstance(a, ad.AnnData) else open_adata(a, *refs) for a in src]
-
-
 def is_backed_array(arr) -> bool:
     """True if ``arr`` is an on-disk backing (dense zarr array / backed ``CSRDataset``), not in-memory."""
     import zarr
