@@ -10,6 +10,10 @@ and this project adheres to [Semantic Versioning][].
 
 ## [Unreleased]
 
+### Removed
+
+- `open_source`: open each store with `open_adata`, with `missing="skip"` for stores holding some of the parts. `Loader.from_paths` still takes a path, a list of paths or an AnnData per source
+
 ## [0.3.0] - 2026-12-08
 
 ### Changed

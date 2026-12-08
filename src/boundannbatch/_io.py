@@ -29,7 +29,6 @@ __all__ = [
     "materialize_node",
     "obs_columns",
     "open_adata",
-    "open_source",
     "is_backed_array",
 ]
 
@@ -331,7 +330,7 @@ def open_adata(
             g.close()
 
 
-def open_source(src, *refs, uns_keys: Sequence[str] = ()) -> Container:
+def _open_source(src, *refs) -> Container:
     """Resolve one :class:`~boundannbatch.Stream` source value to an ``AnnData`` or a list of them.
 
     An ``AnnData`` passes through unchanged. A path (zarr or ``.h5ad``) is
@@ -340,7 +339,6 @@ def open_source(src, *refs, uns_keys: Sequence[str] = ()) -> Container:
     list of AnnData (the loader feeds one backing per adata to
     ``add_datasets``).
     """
-    refs = (*refs, *_deprecated_uns_keys(uns_keys))
     if isinstance(src, ad.AnnData):
         return src
     if isinstance(src, str | os.PathLike):

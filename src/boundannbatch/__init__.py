@@ -7,7 +7,7 @@ output by stream name, then by the stream's :mod:`anndata.acc` references (``A.X
 """
 
 from boundannbatch._eval import EvalLoader
-from boundannbatch._io import obs_columns, open_adata, open_source
+from boundannbatch._io import obs_columns, open_adata
 from boundannbatch._loader import Loader
 from boundannbatch._schema import SamplerParams, Stream
 
@@ -18,5 +18,4 @@ __all__ = [
     "Stream",
     "obs_columns",
     "open_adata",
-    "open_source",
 ]

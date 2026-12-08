@@ -7,8 +7,8 @@ import pytest
 from anndata.acc import A
 from scipy import sparse
 
-from boundannbatch import open_adata, open_source
-from boundannbatch._io import is_backed_array
+from boundannbatch import open_adata
+from boundannbatch._io import _open_source, is_backed_array
 
 
 def dense(array) -> np.ndarray:
@@ -87,15 +87,14 @@ def test_parts_of_an_anndata_in_uns_are_refused(store: Path, ref):
         open_adata(store, ref)
 
 
-@pytest.mark.parametrize("open_", [open_adata, open_source])
-def test_uns_keys_is_deprecated(store: Path, open_):
+def test_uns_keys_is_deprecated(store: Path):
     with pytest.warns(FutureWarning, match=r"pass `A.uns\[key\]`") as record:
-        opened = open_(store, uns_keys=["table"])
+        opened = open_adata(store, uns_keys=["table"])
     assert list(opened.uns) == ["table"] and record[0].filename == __file__
 
 
-def test_open_source_reads_h5ad_paths(store: Path, adata: ad.AnnData):
-    (opened,) = open_source([store], A.obsm["emb"], A.obs["group"], A.uns["table"])
+def test_a_list_of_paths_opens_each(store: Path, adata: ad.AnnData):
+    (opened,) = _open_source([store], A.obsm["emb"], A.obs["group"], A.uns["table"])
     np.testing.assert_allclose(dense(opened.obsm["emb"]), adata.obsm["emb"])
     assert list(opened.obs.columns) == ["group"] and list(opened.uns) == ["table"]
 

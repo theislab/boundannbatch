@@ -10,6 +10,5 @@
 .. autoclass:: Stream
 .. autoclass:: SamplerParams
 .. autofunction:: open_adata
-.. autofunction:: open_source
 .. autofunction:: obs_columns
 ```
