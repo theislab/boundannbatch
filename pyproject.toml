@@ -13,10 +13,9 @@ maintainers = [
 authors = [
   { name = "Selman Ozleyen" },
 ]
-requires-python = ">=3.12"
+requires-python = ">=3.13"
 classifiers = [
   "Programming Language :: Python :: 3 :: Only",
-  "Programming Language :: Python :: 3.12",
   "Programming Language :: Python :: 3.13",
   "Programming Language :: Python :: 3.14",
 ]
@@ -24,8 +23,8 @@ dynamic = [ "version" ]
 dependencies = [
   # numba: annbatch streams in-memory sparse arrays (an .h5ad X) with it; zarrs: its fast zarr codec pipeline
   "annbatch[numba,zarrs]>=0.4",
-  # >=0.13 for the anndata.acc reference system (A.obsm[...] / adata[ref])
-  "anndata>=0.13",
+  # >=0.14 for setting through anndata.acc references (adata[ref] = ...) and A.uns[k]
+  "anndata>=0.14",
   "numpy",
   "pandas",
   # for debug logging (referenced from the issue template)
@@ -87,7 +86,7 @@ envs.docs.scripts.open = "python -m webbrowser -t docs/_build/html/index.html"
 envs.docs.dependency-groups = [ "doc" ]
 envs.hatch-test.matrix = [
   # Test every supported Python version with normal deps
-  { deps = [ "stable" ], python = [ "3.12", "3.13", "3.14" ] },
+  { deps = [ "stable" ], python = [ "3.13", "3.14" ] },
   # Test the newest supported Python version also with pre-release deps
   { deps = [ "pre" ], python = [ "3.14" ] },
 ]
@@ -137,7 +136,7 @@ lint.per-file-ignores."tests/*" = [ "D" ]
 lint.pydocstyle.convention = "numpy"
 
 [tool.pyright]
-pythonVersion = "3.12"
+pythonVersion = "3.13"
 
 [tool.pytest]
 ini_options.testpaths = [ "tests" ]
