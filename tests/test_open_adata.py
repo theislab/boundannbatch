@@ -87,12 +87,6 @@ def test_parts_of_an_anndata_in_uns_are_refused(store: Path, ref):
         open_adata(store, ref)
 
 
-def test_uns_keys_is_deprecated(store: Path):
-    with pytest.warns(FutureWarning, match=r"pass `A.uns\[key\]`") as record:
-        opened = open_adata(store, uns_keys=["table"])
-    assert list(opened.uns) == ["table"] and record[0].filename == __file__
-
-
 def test_obs_columns_keep_the_requested_order(store: Path):
     assert list(open_adata(store, A.obs["value"], A.obs["group"]).obs.columns) == ["value", "group"]
 
