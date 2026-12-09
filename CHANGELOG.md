@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning][].
 [keep a changelog]: https://keepachangelog.com/
 [semantic versioning]: https://semver.org/
 
+## [0.5.0] - 2026-12-09
+
+### Removed
+
+- `uns_keys=` of `open_adata`: pass `A.uns[k]` references instead
+
 ## [0.4.0] - 2026-12-09
 
 ### Removed

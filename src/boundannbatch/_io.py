@@ -8,7 +8,6 @@ grouping — obs only.
 from __future__ import annotations
 
 import os
-import warnings
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
@@ -16,7 +15,7 @@ import anndata as ad
 import numpy as np
 import pandas as pd
 import zarr
-from anndata.acc import A, AdRef, ItemAcc, LayerAcc, MetaAcc
+from anndata.acc import AdRef, ItemAcc, LayerAcc, MetaAcc
 
 from boundannbatch._schema import Container, Rep, _slot, weight_vector
 
@@ -263,13 +262,6 @@ def _split_refs(refs) -> tuple[list[Rep], list[str], bool, list[str]]:
     return list(dict.fromkeys(arrays)), list(dict.fromkeys(cols)), index, list(dict.fromkeys(uns))
 
 
-def _deprecated_uns_keys(uns_keys: Sequence[str]) -> tuple[ItemAcc, ...]:
-    if len(uns_keys) > 0:
-        msg = "`uns_keys` is deprecated; pass `A.uns[key]` references instead."
-        warnings.warn(msg, FutureWarning, stacklevel=3)
-    return tuple(A.uns[k] for k in uns_keys)
-
-
 def _is_h5ad(path) -> bool:
     return os.path.splitext(os.fspath(path))[1].lower() == ".h5ad"
 
@@ -288,7 +280,7 @@ def _open_store(path):
     return g
 
 
-def open_adata(path: str | os.PathLike, *refs, uns_keys: Sequence[str] = ()) -> ad.AnnData:
+def open_adata(path: str | os.PathLike, *refs) -> ad.AnnData:
     """Open ``path`` with exactly the parts the :mod:`anndata.acc` references name.
 
     ``A.X``, ``A.layers[k]`` and ``A.obsm[k]`` open arrays; a reference into one, such as
@@ -302,7 +294,7 @@ def open_adata(path: str | os.PathLike, *refs, uns_keys: Sequence[str] = ()) -> 
     arrays, and an open h5py handle blocks writes to the file and does not survive a forked worker.
     A reference the store lacks raises a :class:`KeyError` naming what it has.
     """
-    arrays, cols, index, uns = _split_refs((*refs, *_deprecated_uns_keys(uns_keys)))
+    arrays, cols, index, uns = _split_refs(refs)
     g = _open_store(path)
     h5ad = not isinstance(g, zarr.Group)
     try:
