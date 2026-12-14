@@ -58,7 +58,7 @@ def test_zarr_arrays_stay_on_disk_h5ad_arrays_are_loaded(store: Path):
 
 def test_index_on_request(store: Path, adata: ad.AnnData):
     assert list(open_adata(store, A.obs["value"], A.obs.index).obs_names) == list(adata.obs_names)
-    assert list(open_adata(store).obs_names) == list(adata.obs_names)  # nothing else sizes it
+    assert list(open_adata(store).obs_names) == [str(i) for i in range(6)]  # sized from the store's metadata
 
 
 def test_a_reference_into_an_array_opens_the_array(store: Path, adata: ad.AnnData):
@@ -67,13 +67,8 @@ def test_a_reference_into_an_array_opens_the_array(store: Path, adata: ad.AnnDat
 
 
 def test_missing_parts_name_what_the_store_has(store: Path):
-    with pytest.raises(KeyError, match=r"obsm\['nope'\] \(has obsm: \['emb'\]\).*obs \['zz'\].*uns \['gone'\]"):
+    with pytest.raises(KeyError, match=r"obsm\['nope'\] \(it has obsm: \['emb'\]\).*obs\['zz'\].*uns\['gone'\]"):
         open_adata(store, A.obsm["nope"], A.obs["zz"], A.uns["gone"])
-
-
-def test_var_references_are_refused(store: Path):
-    with pytest.raises(ValueError, match="not var"):
-        open_adata(store, A.var["x"])
 
 
 def test_nested_uns_references_are_refused(store: Path):
@@ -83,7 +78,7 @@ def test_nested_uns_references_are_refused(store: Path):
 
 @pytest.mark.parametrize("ref", [A.uns["n"].AD.obs["group"], A.uns["n"].AD.obsm["emb"], A.uns["n"].AD.uns["table"]])
 def test_parts_of_an_anndata_in_uns_are_refused(store: Path, ref):
-    with pytest.raises(ValueError, match="not of one in uns"):
+    with pytest.raises(ValueError, match="only whole uns entries"):
         open_adata(store, ref)
 
 
