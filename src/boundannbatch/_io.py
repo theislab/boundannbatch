@@ -15,9 +15,10 @@ import anndata as ad
 import numpy as np
 import pandas as pd
 import zarr
-from anndata.acc import AdRef, ItemAcc, LayerAcc, MetaAcc
+from anndata.acc import LayerAcc
+from anndata_utils import read_anndata
 
-from boundannbatch._schema import Container, Rep, _slot, weight_vector
+from boundannbatch._schema import Container, Rep, weight_vector
 
 if TYPE_CHECKING:
     from boundannbatch._schema import Stream
@@ -32,25 +33,11 @@ __all__ = [
 ]
 
 
-def read_backing(x: zarr.Array | zarr.Group) -> zarr.Array | ad.abc.CSRDataset:
-    if hasattr(x, "shape"):
-        return x
-    from anndata.io import sparse_dataset
-
-    return sparse_dataset(x)
-
-
 def get_from_container(source: ad.AnnData | list[ad.AnnData], ref: Rep) -> list[zarr.Array | ad.abc.CSRDataset]:
     """The array(s) backing rep ``ref`` (``A.X`` | ``A.layers[k]`` | ``A.obsm[k]``) — one per adata for a list."""
     if isinstance(source, list):
         return [b for a in source for b in get_from_container(a, ref)]
     return [ref.get(source)]
-
-
-def _path(ref: Rep) -> str:
-    """Rep ``ref``'s path inside a zarr / h5ad store (``"X"``, ``"layers/<k>"``, ``"obsm/<k>"``)."""
-    field, k = _slot(ref)
-    return field if k is None else f"{field}/{k}"
 
 
 def _read_rows(source: Container, ref: Rep, row_idx: np.ndarray) -> np.ndarray:
@@ -61,7 +48,7 @@ def _read_rows(source: Container, ref: Rep, row_idx: np.ndarray) -> np.ndarray:
     scattered rows degrade to one slice per row (still correct). Slicing reads uniformly across dense zarr,
     backed ``CSRDataset``\\s and in-memory arrays, so no per-backend indexing branch is needed.
     """
-    backings = get_from_container(source, ref)  # each has ``.shape`` (sparse groups already wrapped by read_backing)
+    backings = get_from_container(source, ref)  # each has ``.shape`` (a sparse one is a CSRDataset)
     offs = np.concatenate([[0], np.cumsum([b.shape[0] for b in backings])]).astype(np.int64)
     parts = []
     for d, b in enumerate(backings):
@@ -196,122 +183,25 @@ def _align_categoricals(frames: list[pd.DataFrame]) -> None:
             f[col] = f[col].cat.set_categories(union)  # replace the column; `.loc` cannot change a dtype
 
 
-def _keys(group) -> list[str]:
-    return sorted(group.keys()) if group is not None else []
-
-
-def _has(g, ref: Rep) -> bool:
-    field, k = _slot(ref)
-    return "X" in g if k is None else k in _keys(g.get(field))
-
-
-def _obs_cols(g) -> list[str]:
-    return list(g["obs"].attrs["column-order"])  # the on-disk dataframe spec lists its columns
-
-
-def _check_present(where, g, arrays: Sequence[Rep], cols: Sequence[str], uns: Sequence[str]) -> None:
-    """One :class:`KeyError` naming every part the store lacks."""
-    has_cols, has_uns = set(_obs_cols(g)), set(_keys(g.get("uns")))
-    missing = []
-    for ref in (r for r in arrays if not _has(g, r)):
-        field, k = _slot(ref)
-        missing.append("X" if k is None else f"{field}[{k!r}] (has {field}: {_keys(g.get(field))})")
-    if absent := sorted(set(cols) - has_cols):
-        missing.append(f"obs {absent} (has {sorted(has_cols)})")
-    if absent := sorted(set(uns) - has_uns):
-        missing.append(f"uns {absent} (has {sorted(has_uns)})")
-    if len(missing) > 0:
-        raise KeyError(f"{where} lacks " + "; ".join(missing))
-
-
-def _assemble(g, obs: pd.DataFrame, arrays: dict, uns: Sequence[str]) -> ad.AnnData:
-    """An AnnData of ``obs``, ``var``'s index, the opened ``arrays`` (``{ref: array}``) and the ``uns`` keys."""
-    var = g["var"]
-    adata = ad.AnnData(obs=obs, var=pd.DataFrame(index=pd.Index(ad.io.read_elem(var[var.attrs["_index"]])).astype(str)))
-    for ref, array in arrays.items():
-        adata[ref] = array
-    for key in uns:
-        adata.uns[key] = ad.io.read_elem(g["uns"][key])
-    return adata
-
-
-def _split_refs(refs) -> tuple[list[Rep], list[str], bool, list[str]]:
-    """``(arrays, obs columns, whether the obs index is asked for, uns keys)`` from :mod:`anndata.acc` references.
-
-    A reference into an array (``A.obsm["pca"][:, 0]``) stands for the whole array.
-    """
-    arrays, cols, index, uns = [], [], False, []
-    for ref in refs:
-        if (ref.acc if isinstance(ref, AdRef) else ref).scope is not None:
-            raise ValueError(f"{ref!r}: only parts of the AnnData itself can be opened, not of one in uns.")
-        if isinstance(ref, ItemAcc):
-            if len(ref.path) != 1:
-                raise ValueError(f"{ref!r}: only whole uns entries, A.uns[k], can be opened.")
-            uns.append(ref.path[0])
-        elif isinstance(ref, AdRef) and isinstance(ref.acc, MetaAcc):
-            if ref.acc.dim != "obs":
-                raise ValueError(f"{ref!r}: only obs columns and the obs index can be opened, not var.")
-            if ref.idx is None:
-                index = True
-            else:
-                cols.append(ref.idx)
-        else:
-            arr = ref.acc if isinstance(ref, AdRef) else ref
-            _slot(arr)  # X, a layer or an obsm entry
-            arrays.append(arr)
-    return list(dict.fromkeys(arrays)), list(dict.fromkeys(cols)), index, list(dict.fromkeys(uns))
-
-
-def _is_h5ad(path) -> bool:
-    return os.path.splitext(os.fspath(path))[1].lower() == ".h5ad"
-
-
-def _open_store(path):
-    """A zarr group, or an h5py file for a ``.h5ad`` path. An annbatch collection root is refused."""
-    if _is_h5ad(path):
-        import h5py
-
-        return h5py.File(path, "r")
-    g = zarr.open_group(path, mode="r")
-    if g.attrs.get("encoding-type") == "annbatch-preshuffled":
-        raise NotImplementedError(
-            f"{path} is an annbatch DatasetCollection root, which open_adata does not support yet."
-        )
-    return g
-
-
 def open_adata(path: str | os.PathLike, *refs) -> ad.AnnData:
     """Open ``path`` with exactly the parts the :mod:`anndata.acc` references name.
 
-    ``A.X``, ``A.layers[k]`` and ``A.obsm[k]`` open arrays; a reference into one, such as
-    ``A.obsm["pca"][:, 0]``, opens the whole array. ``A.obs[col]`` reads a column and ``A.obs.index`` the obs
-    names; without it the frame gets a ``RangeIndex``. ``A.uns[k]`` reads an uns entry into memory.
+    It is read with :func:`anndata_utils.read_anndata`. ``A.X``, ``A.layers[k]`` and ``A.obsm[k]`` open arrays; a
+    reference into one, such as ``A.obsm["pca"][:, 0]``, opens the whole array. ``A.obs[col]`` reads a column and ``A.obs.index`` the obs
+    names; without it the cells are numbered. ``A.uns[k]`` reads an uns entry into memory.
 
-    The arrays of a zarr store stay on disk, wrapped by ``read_backing`` (a dense array passes through,
-    a sparse group becomes a ``CSRDataset``), so the loader streams them and a caller reads only the rows it
-    indexes. ``var`` is reduced to its index. A ``.h5ad`` file is read the same way, but its
-    arrays are loaded into memory and the file is closed: the loader streams only zarr and backed sparse
-    arrays, and an open h5py handle blocks writes to the file and does not survive a forked worker.
+    The arrays of a zarr store stay on disk (a dense array as a zarr array, a sparse one as a ``CSRDataset``), so
+    the loader streams them and a caller reads only the rows it indexes. ``var`` is reduced to its index. A
+    ``.h5ad`` file's arrays are loaded into memory and the file is closed: the loader streams only zarr and backed
+    sparse arrays, and an open h5py handle blocks writes to the file and does not survive a forked worker.
     A reference the store lacks raises a :class:`KeyError` naming what it has.
     """
-    arrays, cols, index, uns = _split_refs(refs)
-    g = _open_store(path)
-    h5ad = not isinstance(g, zarr.Group)
-    try:
-        _check_present(path, g, arrays, cols, uns)
-        # zarr: on disk, wrapped for streaming; h5ad: into memory (dense or sparse) before the file closes
-        read = ad.io.read_elem if h5ad else read_backing
-        opened = {ref: read(g[_path(ref)]) for ref in arrays}
-        obs_group = g["obs"]
-        obs = pd.DataFrame({c: ad.io.read_elem(obs_group[c]) for c in cols})
-        if index or not (opened or cols):  # nothing else gives the number of cells
-            obs.index = pd.Index(ad.io.read_elem(obs_group[obs_group.attrs["_index"]])).astype(str)
-        else:
-            obs.index = pd.RangeIndex(next(iter(opened.values())).shape[0] if opened else len(obs)).astype(str)
-        return _assemble(g, obs, opened, uns)
-    finally:
-        if h5ad:
-            g.close()
+    h5ad = os.path.splitext(os.fspath(path))[1].lower() == ".h5ad"
+    if not h5ad and zarr.open_group(path, mode="r").attrs.get("encoding-type") == "annbatch-preshuffled":
+        raise NotImplementedError(
+            f"{path} is an annbatch DatasetCollection root, which open_adata does not support yet."
+        )
+    return read_anndata(path, fields=refs, backed_fields=not h5ad, ignore_obs_names=True)
 
 
 def is_backed_array(arr) -> bool:

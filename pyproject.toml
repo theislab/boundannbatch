@@ -25,6 +25,7 @@ dependencies = [
   "annbatch[numba,zarrs]>=0.4",
   # >=0.14 for setting through anndata.acc references (adata[ref] = ...) and A.uns[k]
   "anndata>=0.14",
+  "anndata-utils>=0.2",  # open_adata reads stores with read_anndata
   "numpy",
   "pandas",
   # for debug logging (referenced from the issue template)
