@@ -8,6 +8,16 @@ and this project adheres to [Semantic Versioning][].
 [keep a changelog]: https://keepachangelog.com/
 [semantic versioning]: https://semver.org/
 
+## [0.5.1] - 2026-12-18
+
+### Fixed
+
+- `Loader.n_batches` and the epoch count only rows of positively weighted leaves, so zero-weight rows no longer lengthen a pass
+
+### Changed
+
+- `open_adata` reads with `anndata_utils.read_anndata`; adds `anndata-utils>=0.2`
+
 ## [0.5.0] - 2026-12-09
 
 ### Removed

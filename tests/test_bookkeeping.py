@@ -40,6 +40,12 @@ def test_n_batches_is_primary_obs_over_batch_size():
     assert len(first_pass) == loader.n_batches
 
 
+def test_n_batches_counts_only_weighted_rows():
+    adata = encoded_adata(("A", "B"), ("d1", "d2", "d3"), n_per_combo=16)
+    loader = _primary_only(adata, {("A", "d1"): 1.0, ("B", "d2"): 1.0})
+    assert loader.n_batches == 32 // 8
+
+
 def test_n_iters_bounds_each_pass():
     # n_iters is a pause point: each `for` over the loader yields exactly that many batches, then stops.
     adata = encoded_adata(("A", "B"), ("d1", "d2", "d3"), n_per_combo=16)
