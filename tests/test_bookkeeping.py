@@ -41,7 +41,6 @@ def test_n_batches_is_primary_obs_over_batch_size():
 
 
 def test_n_batches_counts_only_weighted_rows():
-    # zero-weight leaves are never drawn, so they must not lengthen the pass: 2 of 6 leaves × 16 = 32 rows
     adata = encoded_adata(("A", "B"), ("d1", "d2", "d3"), n_per_combo=16)
     loader = _primary_only(adata, {("A", "d1"): 1.0, ("B", "d2"): 1.0})
     assert loader.n_batches == 32 // 8
