@@ -135,10 +135,11 @@ class Loader:
             self._f[name] = f = src.factorize(s.group_by)
             self._w[name] = weight_vector(s.weights, f.leaves)
 
-        # Epoch length: primary rows // its batch_size. The underlying stream is *always* infinite — it rolls
-        # a fresh epoch of this length each pass — and ``n_iters`` never touches the samplers, so the schedule
-        # is independent of any cap.
-        n_root_obs = len(self._f[_PRIMARY].codes)
+        # Epoch length: eligible primary rows (leaf weight > 0) // its batch_size, so rows a zero weight
+        # excludes never lengthen a pass. The underlying stream is *always* infinite — it rolls a fresh epoch
+        # of this length each pass — and ``n_iters`` never touches the samplers, so the schedule is
+        # independent of any cap.
+        n_root_obs = int(np.count_nonzero(self._w[_PRIMARY][self._f[_PRIMARY].codes]))
         self.n_batches = self._pass_len = max(1, n_root_obs // self._root_batch_size)
         self.n_iters: int | None = None
 
