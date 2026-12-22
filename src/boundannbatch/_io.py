@@ -67,9 +67,9 @@ def materialize_node(
     """Materialize a stream's selected (positive-weight) cells into an in-memory (dense) ``AnnData``.
 
     Behind :attr:`~boundannbatch.Stream.in_memory`: reads only the positive-weight rows (for each rep) and
-    sorts them by ``group_by`` so ``chunk_size > 1`` still reads contiguous runs. Dense and sparse (CSR
-    group) alike. Cells must fit host RAM (intended for a small, frequently re-drawn population, e.g.
-    matched controls).
+    sorts them by ``group_by``. The stream then reads with ``chunk_size=1``, which :class:`~boundannbatch.Loader`
+    requires of an in-memory stream. Dense and sparse (CSR group) alike. Cells must fit host RAM (intended for a
+    small, frequently re-drawn population, e.g. matched controls).
 
     Also returns each subset row's global row in ``source``, and the subset's ``(codes, leaves)`` — the caller's sampler needs the subset categorical, and
     it's derived from ``factorization`` (the source's cached ``leaf_codes`` over ``group_by``) when given,
@@ -82,7 +82,7 @@ def materialize_node(
     row_idx = np.flatnonzero(np.isin(codes, selected))  # ascending global rows of the selected leaves
     reps = {ref: _read_rows(source, ref, row_idx) for ref in stream.reps}  # keyed by reference
     sub_obs = obs.iloc[row_idx].reset_index(drop=True)
-    # contiguous runs for chunk>1; with no grouping every row is already in the one run
+    # each group's rows adjacent; with no grouping they already are
     order = sub_obs.sort_values(list(cols), kind="stable").index.to_numpy() if cols else np.arange(len(sub_obs))
     sub_obs, reps = sub_obs.iloc[order].reset_index(drop=True), {k: v[order] for k, v in reps.items()}
     sub_obs.index = sub_obs.index.astype(str)
